@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars (gitignored) for local runs. In CI these come from
+# pipeline variables as TF_VAR_* environment variables.
+unique_suffix           = "ab12c"
+vm_admin_ssh_public_key = "ssh-ed25519 AAAA... you@laptop"
+alert_email_addresses   = ["platform-alerts@example.com"]
+monthly_budget_amount   = 300
+
+# Turn on what you want to demo; each one adds cost while it exists.
+enable_firewall    = false
+enable_bastion     = false
+enable_app_gateway = false
+enable_apim        = false
+enable_vpn_gateway = false
+enable_databricks  = false

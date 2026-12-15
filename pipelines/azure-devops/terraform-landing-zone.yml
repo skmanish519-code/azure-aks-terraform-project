@@ -1,0 +1,106 @@
+# Azure DevOps pipeline for the landing zone.
+#
+#   Validate  ->  Plan dev  ->  Apply dev (approval)  ->  Plan prod  ->  Apply prod (approval)
+#
+# Sign-in uses an Azure Resource Manager service connection of type
+# "Workload identity federation" (OIDC): no client secret is stored anywhere.
+# Manual approval: add an "Approvals" check on the Azure DevOps environments
+# landing-zone-dev and landing-zone-prod (Pipelines > Environments > Approvals and checks).
+#
+# Variable groups (Pipelines > Library), one per environment, named
+# landing-zone-dev and landing-zone-prod, with these non-secret values:
+#   TFSTATE_RESOURCE_GROUP, TFSTATE_STORAGE_ACCOUNT, TFSTATE_CONTAINER,
+#   TF_UNIQUE_SUFFIX, JUMPBOX_SSH_PUBLIC_KEY
+# and optionally ADMIN_GROUP_MEMBER_OBJECT_IDS (JSON list of Entra object IDs).
+
+trigger:
+  branches:
+    include: [main]
+  paths:
+    include: [terraform/*, pipelines/azure-devops/terraform-landing-zone.yml]
+
+pr:
+  branches:
+    include: [main]
+  paths:
+    include: [terraform/*, pipelines/azure-devops/terraform-landing-zone.yml]
+
+parameters:
+  - name: serviceConnectionDev
+    displayName: Service connection for dev (workload identity federation)
+    type: string
+    default: sc-landing-zone-dev
+  - name: serviceConnectionProd
+    displayName: Service connection for prod (workload identity federation)
+    type: string
+    default: sc-landing-zone-prod
+
+variables:
+  terraformVersion: "1.17.3"
+  tflintVersion: "v0.66.0"
+  checkovVersion: "3.4.15"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  isMain: $[eq(variables['Build.SourceBranch'], 'refs/heads/main')]
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: Validate
+    displayName: fmt, validate, tflint, checkov
+    jobs:
+      - job: quality
+        steps:
+          - template: templates/install-terraform.yml
+            parameters:
+              terraformVersion: $(terraformVersion)
+
+          - bash: terraform fmt -check -recursive -diff
+            displayName: terraform fmt
+            workingDirectory: terraform
+
+          - bash: |
+              set -euo pipefail
+              for env in dev prod; do
+                terraform -chdir=environments/$env init -backend=false
+                terraform -chdir=environments/$env validate
+              done
+            displayName: terraform validate (dev, prod)
+            workingDirectory: terraform
+
+          - bash: |
+              set -euo pipefail
+              curl -sSfL "https://github.com/terraform-linters/tflint/releases/download/$(tflintVersion)/tflint_linux_amd64.zip" -o /tmp/tflint.zip
+              unzip -o -q /tmp/tflint.zip -d /tmp/tflint && sudo install /tmp/tflint/tflint /usr/local/bin/tflint
+              tflint --init --config "$PWD/.tflint.hcl"
+              tflint --recursive --config "$PWD/.tflint.hcl" --format compact
+            displayName: tflint
+            workingDirectory: terraform
+
+          - bash: |
+              set -euo pipefail
+              python3 -m pip install --quiet "checkov==$(checkovVersion)"
+              checkov -d . --config-file .checkov.yaml --quiet --output cli --output junitxml --output-file-path console,$(Agent.TempDirectory)/checkov
+            displayName: checkov
+            workingDirectory: terraform
+
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            displayName: Publish Checkov results
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: $(Agent.TempDirectory)/checkov/results_junitxml.xml
+              testRunTitle: Checkov
+
+  - template: templates/terraform-env.yml
+    parameters:
+      environment: dev
+      serviceConnection: ${{ parameters.serviceConnectionDev }}
+      dependsOn: Validate
+
+  - template: templates/terraform-env.yml
+    parameters:
+      environment: prod
+      serviceConnection: ${{ parameters.serviceConnectionProd }}
+      dependsOn: Apply_dev

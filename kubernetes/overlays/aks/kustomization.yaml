@@ -1,0 +1,15 @@
+# AKS overlay: image from ACR, workload identity, DB_PASSWORD from Key Vault.
+# The __TOKENS__ are replaced by the deploy pipeline with Terraform outputs:
+#   __ACR_LOGIN_SERVER__, __IMAGE_TAG__, __WORKLOAD_CLIENT_ID__,
+#   __KEY_VAULT_NAME__, __TENANT_ID__
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - secretproviderclass.yaml
+images:
+  - name: devopsacr12345.azurecr.io/devops-aks-dotnet-app
+    newName: __ACR_LOGIN_SERVER__/devops-aks-dotnet-app
+    newTag: __IMAGE_TAG__
+patches:
+  - path: workload-identity-patch.yaml

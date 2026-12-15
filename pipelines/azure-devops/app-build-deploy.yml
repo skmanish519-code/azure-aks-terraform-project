@@ -1,0 +1,117 @@
+# Azure DevOps pipeline for the .NET API on AKS.
+#
+#   Build: az acr build (the image is built inside ACR, so no Docker login or
+#          registry password is needed), then a Trivy scan of the pushed image.
+#   Deploy: renders kubernetes/overlays/aks and applies it to the PRIVATE
+#           cluster with `az aks command invoke`, which runs kubectl inside
+#           Azure, so the agent needs no network path to the API server.
+#
+# Uses the same workload identity federation service connection and the
+# landing-zone-<env> variable group as the Terraform pipeline, plus:
+#   ACR_NAME, AKS_RESOURCE_GROUP, AKS_CLUSTER_NAME, KEY_VAULT_NAME,
+#   WORKLOAD_CLIENT_ID   (all from `terraform output`)
+# The service connection's identity must be in the platform admin group
+# (ADMIN_GROUP_MEMBER_OBJECT_IDS) so it can run kubectl on the Entra RBAC cluster.
+
+trigger:
+  branches:
+    include: [main]
+  paths:
+    include: [docker/*, kubernetes/*, pipelines/azure-devops/app-build-deploy.yml]
+
+pr: none
+
+parameters:
+  - name: environment
+    displayName: Target environment
+    type: string
+    default: dev
+    values: [dev, prod]
+  - name: serviceConnection
+    displayName: Service connection (workload identity federation)
+    type: string
+    default: sc-landing-zone-dev
+
+variables:
+  - group: landing-zone-${{ parameters.environment }}
+  - name: imageName
+    value: devops-aks-dotnet-app
+  - name: imageTag
+    value: $(Build.BuildId)
+  - name: trivyVersion
+    value: latest # pin to a specific release for repeatable scans
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: Build
+    jobs:
+      - job: build
+        steps:
+          - task: AzureCLI@2
+            displayName: Build and push with ACR Tasks
+            inputs:
+              azureSubscription: ${{ parameters.serviceConnection }}
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az acr build \
+                  --registry "$(ACR_NAME)" \
+                  --image "$(imageName):$(imageTag)" \
+                  --image "$(imageName):latest" \
+                  ./docker
+
+          - task: AzureCLI@2
+            displayName: Trivy scan (report only)
+            inputs:
+              azureSubscription: ${{ parameters.serviceConnection }}
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                server="$(az acr show -n "$(ACR_NAME)" --query loginServer -o tsv)"
+                export TRIVY_USERNAME=00000000-0000-0000-0000-000000000000
+                export TRIVY_PASSWORD="$(az acr login -n "$(ACR_NAME)" --expose-token --query accessToken -o tsv)"
+                docker run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD "aquasec/trivy:$(trivyVersion)" image \
+                  --severity CRITICAL,HIGH --ignore-unfixed --exit-code 0 \
+                  "$server/$(imageName):$(imageTag)"
+
+  - stage: Deploy
+    dependsOn: Build
+    condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - deployment: deploy
+        environment: aks-${{ parameters.environment }} # add an approval check for prod
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - task: AzureCLI@2
+                  displayName: Render manifests and apply to the private cluster
+                  inputs:
+                    azureSubscription: ${{ parameters.serviceConnection }}
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      server="$(az acr show -n "$(ACR_NAME)" --query loginServer -o tsv)"
+                      tenant="$(az account show --query tenantId -o tsv)"
+
+                      mkdir -p rendered
+                      kubectl kustomize kubernetes/overlays/aks \
+                        | sed -e "s#__ACR_LOGIN_SERVER__#${server}#g" \
+                              -e "s#__IMAGE_TAG__#$(imageTag)#g" \
+                              -e "s#__WORKLOAD_CLIENT_ID__#$(WORKLOAD_CLIENT_ID)#g" \
+                              -e "s#__KEY_VAULT_NAME__#$(KEY_VAULT_NAME)#g" \
+                              -e "s#__TENANT_ID__#${tenant}#g" \
+                        > rendered/app.yaml
+
+                      az aks command invoke \
+                        --resource-group "$(AKS_RESOURCE_GROUP)" \
+                        --name "$(AKS_CLUSTER_NAME)" \
+                        --file rendered/app.yaml \
+                        --command "kubectl apply -f app.yaml && kubectl rollout status deployment/devops-app --timeout=180s && kubectl get pods,svc,hpa"

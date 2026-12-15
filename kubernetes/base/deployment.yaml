@@ -14,6 +14,7 @@ spec:
       labels:
         app: devops-app
     spec:
+      serviceAccountName: devops-app
       securityContext:
         runAsNonRoot: true
       containers:

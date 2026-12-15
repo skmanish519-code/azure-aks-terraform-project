@@ -1,0 +1,62 @@
+name: Terraform destroy
+
+# Manual teardown of one environment. Runs only when started by hand, needs the
+# environment name typed again, and waits for the environment's approvers.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to destroy
+        type: choice
+        options: [dev, prod]
+        required: true
+      confirm:
+        description: Type the environment name again to confirm
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  TF_VERSION: "1.17.3"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_VAR_unique_suffix: ${{ vars.TF_UNIQUE_SUFFIX }}
+  TF_VAR_vm_admin_ssh_public_key: ${{ vars.JUMPBOX_SSH_PUBLIC_KEY }}
+  # JSON list, e.g. ["<your user object id>","<pipeline service principal object id>"]
+  TF_VAR_admin_group_member_object_ids: ${{ vars.ADMIN_GROUP_MEMBER_OBJECT_IDS || '[]' }}
+
+jobs:
+  destroy:
+    if: inputs.confirm == inputs.environment
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    defaults:
+      run:
+        working-directory: terraform/environments/${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ vars.TFSTATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ vars.TFSTATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ vars.TFSTATE_CONTAINER }}" \
+            -backend-config="key=landing-zone-${{ inputs.environment }}.tfstate" \
+            -backend-config="use_oidc=true"
+
+      - name: terraform destroy
+        run: terraform destroy -auto-approve -lock-timeout=5m

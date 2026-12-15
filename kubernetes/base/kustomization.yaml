@@ -1,0 +1,11 @@
+# Base manifests. Works on any cluster (kind, minikube, AKS):
+#   kubectl apply -k kubernetes/base
+# On AKS use the overlay instead: kubectl kustomize kubernetes/overlays/aks
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - serviceaccount.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml
+  - hpa.yaml

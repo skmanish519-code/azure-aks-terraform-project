@@ -1,0 +1,104 @@
+# Plan and apply one environment.
+# Plan runs on every build; Apply runs only on main and waits for the
+# approval check on the Azure DevOps environment landing-zone-<environment>.
+
+parameters:
+  - name: environment
+    type: string
+  - name: serviceConnection
+    type: string
+  - name: dependsOn
+    type: string
+
+stages:
+  - stage: Plan_${{ parameters.environment }}
+    displayName: Plan ${{ parameters.environment }}
+    dependsOn: ${{ parameters.dependsOn }}
+    variables:
+      - group: landing-zone-${{ parameters.environment }}
+    jobs:
+      - job: plan
+        steps:
+          - template: install-terraform.yml
+            parameters:
+              terraformVersion: $(terraformVersion)
+
+          - task: AzureCLI@2
+            displayName: terraform init + plan (OIDC)
+            inputs:
+              azureSubscription: ${{ parameters.serviceConnection }}
+              scriptType: bash
+              scriptLocation: inlineScript
+              addSpnToEnvironment: true # exposes servicePrincipalId, tenantId and idToken
+              workingDirectory: terraform/environments/${{ parameters.environment }}
+              inlineScript: |
+                set -euo pipefail
+                export ARM_USE_OIDC=true
+                export ARM_CLIENT_ID="$servicePrincipalId"
+                export ARM_TENANT_ID="$tenantId"
+                export ARM_OIDC_TOKEN="$idToken"
+                export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+                export TF_VAR_unique_suffix="$(TF_UNIQUE_SUFFIX)"
+                export TF_VAR_vm_admin_ssh_public_key="$(JUMPBOX_SSH_PUBLIC_KEY)"
+                # Optional JSON list of object IDs for the platform admin group
+                export TF_VAR_admin_group_member_object_ids="${ADMIN_GROUP_MEMBER_OBJECT_IDS:-[]}"
+
+                terraform init \
+                  -backend-config="resource_group_name=$(TFSTATE_RESOURCE_GROUP)" \
+                  -backend-config="storage_account_name=$(TFSTATE_STORAGE_ACCOUNT)" \
+                  -backend-config="container_name=$(TFSTATE_CONTAINER)" \
+                  -backend-config="key=landing-zone-${{ parameters.environment }}.tfstate" \
+                  -backend-config="use_oidc=true"
+                terraform plan -lock-timeout=5m -out=tfplan
+                terraform show -no-color tfplan > plan.txt
+                grep -E '^(Plan:|No changes)' plan.txt || true
+
+          - publish: terraform/environments/${{ parameters.environment }}/tfplan
+            artifact: tfplan-${{ parameters.environment }}
+            displayName: Publish plan
+
+  - stage: Apply_${{ parameters.environment }}
+    displayName: Apply ${{ parameters.environment }}
+    dependsOn: Plan_${{ parameters.environment }}
+    condition: and(succeeded(), eq(variables.isMain, true), ne(variables['Build.Reason'], 'PullRequest'))
+    variables:
+      - group: landing-zone-${{ parameters.environment }}
+    jobs:
+      - deployment: apply
+        environment: landing-zone-${{ parameters.environment }} # approval check lives here
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - template: install-terraform.yml
+                  parameters:
+                    terraformVersion: $(terraformVersion)
+
+                - download: current
+                  artifact: tfplan-${{ parameters.environment }}
+
+                - task: AzureCLI@2
+                  displayName: terraform apply (OIDC)
+                  inputs:
+                    azureSubscription: ${{ parameters.serviceConnection }}
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    addSpnToEnvironment: true
+                    workingDirectory: terraform/environments/${{ parameters.environment }}
+                    inlineScript: |
+                      set -euo pipefail
+                      export ARM_USE_OIDC=true
+                      export ARM_CLIENT_ID="$servicePrincipalId"
+                      export ARM_TENANT_ID="$tenantId"
+                      export ARM_OIDC_TOKEN="$idToken"
+                      export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+
+                      terraform init \
+                        -backend-config="resource_group_name=$(TFSTATE_RESOURCE_GROUP)" \
+                        -backend-config="storage_account_name=$(TFSTATE_STORAGE_ACCOUNT)" \
+                        -backend-config="container_name=$(TFSTATE_CONTAINER)" \
+                        -backend-config="key=landing-zone-${{ parameters.environment }}.tfstate" \
+                        -backend-config="use_oidc=true"
+                      terraform apply -lock-timeout=5m "$(Pipeline.Workspace)/tfplan-${{ parameters.environment }}/tfplan"
