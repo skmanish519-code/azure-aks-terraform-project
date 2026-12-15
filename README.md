@@ -188,6 +188,8 @@ To let a pipeline deploy to the Entra RBAC cluster, add its service principal ob
 
 **From a pipeline:** merge to `main`. The pipeline runs fmt, validate, TFLint and Checkov, plans dev and prod, then waits for approval before each apply (dev first, then prod).
 
+On pull requests, each plan also gets an AI review from [azure-devops-ai-agents](https://github.com/skmanish519-code/azure-devops-ai-agents): security findings, a monthly cost estimate and a short summary, posted as one comment per environment. It only reads the plan. Add an `ANTHROPIC_API_KEY` repository secret for the Claude-written summary; without it the rule-based checks still run.
+
 **From your machine:**
 
 ```bash

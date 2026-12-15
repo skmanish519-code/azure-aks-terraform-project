@@ -87,6 +87,10 @@ jobs:
     # Skipped until the OIDC app registration exists (see README, one-time setup).
     if: vars.AZURE_CLIENT_ID != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Azure OIDC
+      pull-requests: write # the AI plan review keeps one comment per environment
     strategy:
       fail-fast: false
       matrix:
@@ -128,6 +132,24 @@ jobs:
             grep -E '^(Plan:|No changes)' plan.txt || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # AI review of the plan: security checks, cost estimate and a short summary,
+      # posted to the job summary and as one PR comment per environment. Read-only:
+      # it reads plan.json only, never the state or Azure. Without an
+      # ANTHROPIC_API_KEY secret it runs the rule-based checks only (no model, no cost).
+      - name: export plan as JSON
+        if: github.event_name == 'pull_request'
+        run: terraform show -json tfplan > plan.json
+
+      - name: AI plan review
+        if: github.event_name == 'pull_request'
+        uses: skmanish519-code/azure-devops-ai-agents/actions/terraform-review@d5521a1aa9e531fb0a31423c715e4ca2780dece7 # main, 2026-12-15
+        with:
+          plan-json: terraform/environments/${{ matrix.environment }}/plan.json
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          demo: ${{ secrets.ANTHROPIC_API_KEY == '' }}
+          title: AI plan review (${{ matrix.environment }})
+          fail-on: none # set to high to block merges on high-severity findings
 
       - uses: actions/upload-artifact@v4
         with:
