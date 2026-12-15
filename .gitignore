@@ -11,6 +11,7 @@ crash.*.log
 tfplan
 *.tfplan
 plan.txt
+plan.json
 
 # Variable files with real values (the *.tfvars.example templates are kept)
 *.tfvars
