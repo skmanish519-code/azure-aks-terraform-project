@@ -34,10 +34,6 @@ env:
   ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
   ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
   ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-  TF_VAR_unique_suffix: ${{ vars.TF_UNIQUE_SUFFIX }}
-  TF_VAR_vm_admin_ssh_public_key: ${{ vars.JUMPBOX_SSH_PUBLIC_KEY }}
-  # JSON list, e.g. ["<your user object id>","<pipeline service principal object id>"]
-  TF_VAR_admin_group_member_object_ids: ${{ vars.ADMIN_GROUP_MEMBER_OBJECT_IDS || '[]' }}
 
 jobs:
   quality:
@@ -95,6 +91,13 @@ jobs:
       fail-fast: false
       matrix:
         environment: [dev, prod]
+    env:
+      # Input variables for the plan. Set only here: Checkov reads TF_VAR_*
+      # too, and empty values in the quality job would skew its results.
+      TF_VAR_unique_suffix: ${{ vars.TF_UNIQUE_SUFFIX }}
+      TF_VAR_vm_admin_ssh_public_key: ${{ vars.JUMPBOX_SSH_PUBLIC_KEY }}
+      # JSON list, e.g. ["<your user object id>","<pipeline service principal object id>"]
+      TF_VAR_admin_group_member_object_ids: ${{ vars.ADMIN_GROUP_MEMBER_OBJECT_IDS || '[]' }}
     defaults:
       run:
         working-directory: terraform/environments/${{ matrix.environment }}
