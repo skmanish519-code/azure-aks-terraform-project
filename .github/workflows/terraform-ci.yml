@@ -41,6 +41,8 @@ jobs:
       - uses: terraform-linters/setup-tflint@v4
 
       - name: tflint
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # avoids GitHub API rate limits when installing the ruleset
         run: |
           tflint --init
           tflint --format compact
