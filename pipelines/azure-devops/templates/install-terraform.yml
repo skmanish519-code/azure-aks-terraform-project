@@ -1,0 +1,15 @@
+parameters:
+  - name: terraformVersion
+    type: string
+
+steps:
+  - bash: |
+      set -euo pipefail
+      v="${{ parameters.terraformVersion }}"
+      curl -sSfL "https://releases.hashicorp.com/terraform/${v}/terraform_${v}_linux_amd64.zip" -o /tmp/terraform.zip
+      curl -sSfL "https://releases.hashicorp.com/terraform/${v}/terraform_${v}_SHA256SUMS" -o /tmp/terraform.sha256
+      echo "$(grep "terraform_${v}_linux_amd64.zip" /tmp/terraform.sha256 | cut -d' ' -f1)  /tmp/terraform.zip" | sha256sum -c -
+      unzip -o -q /tmp/terraform.zip -d /tmp/terraform-bin
+      sudo install /tmp/terraform-bin/terraform /usr/local/bin/terraform
+      terraform version
+    displayName: Install Terraform ${{ parameters.terraformVersion }}

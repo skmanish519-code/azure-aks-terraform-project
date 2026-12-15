@@ -1,0 +1,69 @@
+# Checkov configuration for the landing zone.
+# Every skip below is a deliberate trade-off for a demo / dev environment and
+# is documented so a reviewer can see why. Prod-only hardening is noted.
+framework:
+  - terraform
+# The Prometheus rule group uses a "for" argument that python-hcl2 cannot parse.
+# It holds alert rules only (no infrastructure settings to scan).
+skip-path:
+  - modules/aks/prometheus_rules.tf
+skip-check:
+  # --- Encryption with customer-managed keys --------------------------------
+  # Platform-managed keys plus infrastructure (double) encryption on storage.
+  # CMK needs key rotation runbooks and a managed HSM / Premium vault per key.
+  - CKV2_AZURE_1   # storage CMK
+  - CKV_AZURE_201  # Service Bus CMK
+  - CKV_AZURE_199  # Service Bus double encryption (Premium + CMK only)
+  - CKV2_AZURE_48  # Databricks DBFS CMK
+
+  # --- Classic storage analytics logging -------------------------------------
+  # Replaced by Azure Monitor diagnostic settings on the blob service
+  # (monitoring module, storage_blob / datalake_blob targets).
+  - CKV2_AZURE_21
+  - CKV_AZURE_33
+
+  # --- Environment-specific sizing (dev cheap, prod resilient) ---------------
+  - CKV_AZURE_206  # storage replication: dev LRS, prod GZRS
+  - CKV_AZURE_229  # SQL zone redundancy: prod only
+  - CKV_AZURE_225  # App Service plan zone redundancy: needs 3+ Premium workers
+  - CKV_AZURE_212  # App Service minimum instance count: as above
+  - CKV_AZURE_224  # SQL ledger: enable per database that needs tamper evidence
+
+  # --- Public endpoints that are intentional or SKU-bound --------------------
+  - CKV_AZURE_59   # function storage: default Deny + VNet service endpoint, no PE to save cost
+  - CKV2_AZURE_33  # same function storage account
+  - CKV_AZURE_204  # Service Bus public access: Standard SKU has no private endpoint; Premium (prod) is private
+  - CKV_AZURE_193  # Event Grid topic: Entra-only auth (local auth disabled), publishers outside the VNet
+  - CKV_AZURE_174  # APIM is the public API front door (Developer tier, external mode)
+  - CKV_AZURE_107  # APIM VNet injection needs Premium for production use
+
+  # --- Application Gateway demo listener --------------------------------------
+  # HTTP listener only because the demo has no certificate. Production adds an
+  # HTTPS listener with a Key Vault certificate and redirects 80 -> 443.
+  - CKV_AZURE_217
+  - CKV_AZURE_218
+  - CKV_AZURE_160  # port 80 from Internet on the App Gateway subnet NSG
+
+  # --- App Service ------------------------------------------------------------
+  - CKV_AZURE_13   # App Service auth: the app sits behind App Gateway WAF / private endpoint
+  - CKV_AZURE_17   # client certificates: not used by the sample API
+  - CKV_AZURE_88   # Azure Files mount: the app is stateless
+
+  # --- AKS / ACR ---------------------------------------------------------------
+  - CKV_AZURE_117  # AKS disk encryption set: CMK, see the encryption section above
+  - CKV_AZURE_227  # encryption at host: needs the EncryptionAtHost feature registered on the subscription first
+  - CKV_AZURE_139  # ACR public network: Standard SKU in dev; Premium + private endpoint in prod
+  - CKV_AZURE_233  # ACR zone redundancy: Premium (prod) only
+  - CKV_AZURE_165  # ACR geo-replication: single-region landing zone
+  - CKV_AZURE_164  # ACR content trust: retired by Microsoft in favour of Notary v2 / Ratify
+  - CKV_AZURE_163  # image vulnerability scanning: Defender for Containers plan (prod) scans ACR
+
+  # --- Other ------------------------------------------------------------------
+  - CKV_AZURE_50   # VM extension: AADSSHLoginForLinux is required for Entra sign-in
+  - CKV_AZURE_20   # Defender contact phone: email contact is configured
+  - CKV_AZURE_24   # SQL audit retention: audit logs go to Log Analytics (90 days in prod)
+  - CKV2_AZURE_2   # SQL vulnerability assessment: Defender for SQL (prod) provides express VA
+  - CKV_AZURE_275  # Defender sub-features (agentless scanning, FIM, DNS) are
+  - CKV_AZURE_276  # chosen per environment through the defender_plans map
+  - CKV_AZURE_277
+  - CKV_AZURE_278

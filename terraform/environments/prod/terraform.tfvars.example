@@ -1,0 +1,19 @@
+# Copy to terraform.tfvars (gitignored) for local runs. In CI these come from
+# pipeline variables as TF_VAR_* environment variables.
+unique_suffix           = "cd34e"
+vm_admin_ssh_public_key = "ssh-ed25519 AAAA... you@laptop"
+alert_email_addresses   = ["platform-alerts@example.com"]
+security_contact_email  = "security@example.com"
+monthly_budget_amount   = 2500
+
+# Full landing zone. Roughly USD 2,000+ a month while everything runs.
+enable_firewall        = true
+enable_bastion         = true
+enable_app_gateway     = true
+enable_apim            = true
+enable_vpn_gateway     = false
+enable_databricks      = true
+enable_managed_grafana = true
+
+# Needs tenant-level rights and a dedicated subscription.
+associate_subscription_with_management_group = true

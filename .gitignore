@@ -1,19 +1,39 @@
-# Terraform
+# Terraform working directories and state
 .terraform/
 *.tfstate
 *.tfstate.*
+*.tfstate.backup
+.terraform.tfstate.lock.info
 crash.log
+crash.*.log
 
-# Sensitive variable files
+# Saved plans can contain sensitive values
+tfplan
+*.tfplan
+plan.txt
+
+# Variable files with real values (the *.tfvars.example templates are kept)
 *.tfvars
+*.tfvars.json
 *.auto.tfvars
+*.auto.tfvars.json
+!*.tfvars.example
+
+# Terraform CLI overrides
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Backend config with real storage account details
+backend.hcl
+
+# Real Kubernetes secrets and rendered manifests
+kubernetes/**/secret.yaml
+rendered/
 
 # OS files
 .DS_Store
 Thumbs.db
-
-# Real Kubernetes secrets (use kubernetes/secret.example.yaml as a template)
-kubernetes/secret.yaml
-
-# Backend config with real storage account details
-backend.hcl
