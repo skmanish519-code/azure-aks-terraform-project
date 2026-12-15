@@ -3,8 +3,8 @@ var app = builder.Build();
 
 app.MapGet("/", () =>
 {
-    var massage = Environment.GetEnvironmentVariable("APP_MESSAGE") ?? "Hello, World!";
-    return Results.Ok(new { message = massage });
+    var message = Environment.GetEnvironmentVariable("APP_MESSAGE") ?? "Hello, World!";
+    return Results.Ok(new { message = message });
 });
 
 app.MapGet("/health", () =>

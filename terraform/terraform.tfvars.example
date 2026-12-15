@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (gitignored) and change the globally unique names.
+location            = "Central India"
+resource_group_name = "devops-aks-rg"
+acr_name            = "devopsacr<unique>"
+keyvault_name       = "devops-kv-<unique>"
+node_min_count      = 1
+node_max_count      = 3

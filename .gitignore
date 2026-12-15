@@ -11,3 +11,9 @@ crash.log
 # OS files
 .DS_Store
 Thumbs.db
+
+# Real Kubernetes secrets (use kubernetes/secret.example.yaml as a template)
+kubernetes/secret.yaml
+
+# Backend config with real storage account details
+backend.hcl
